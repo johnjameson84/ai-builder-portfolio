@@ -1,0 +1,20 @@
+node_modules/
+.next/
+.env*
+*.tsbuildinfo
+.DS_Store
+coverage/
+
+# VM home directory system files (not part of the app repo)
+.android/
+.bash_logout
+.bashrc
+.config/
+.gemini/
+.gitconfig
+.gradle/
+.profile
+.cache/
+.local/
+.npm/
+.bun/

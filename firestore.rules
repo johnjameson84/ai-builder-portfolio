@@ -1,0 +1,341 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection handles (ID: {handle}, 1..40, ^[a-z0-9-]+$):
+//     uid: string (required, immutable, == request.auth.uid)
+//     createdAt: timestamp (required, immutable, == request.time on create)
+//
+// - Collection profiles (ID: {userId} == Firebase Auth UID):
+//     uid: string (required, immutable, == userId)
+//     handle: string (required, 1..40, ^[a-z0-9-]+$, must match owned /handles/{handle})
+//     displayName: string (required, 1..80)
+//     role: string (required, 0..120, free-text job title, non-privileged)
+//     location: string (required, 0..80)
+//     availability: string (required, 0..140)
+//     openToWork: bool (required)
+//     bio: string (required, 0..600)
+//     githubUrl: string (required, empty or http(s) URL <= 200)
+//     linkedinUrl: string (required, empty or http(s) URL <= 200)
+//     websiteUrl: string (required, empty or http(s) URL <= 200)
+//     photoURL: string (required, empty or http(s) URL <= 500)
+//     isPublic: bool (required)
+//     createdAt: timestamp (required, immutable, == request.time on create)
+//     updatedAt: timestamp (required, == request.time on create/update)
+//
+// - Collection builds (ID: auto-generated {buildId}):
+//     ownerId: string (required, immutable, == request.auth.uid)
+//     ownerHandle: string (required, 1..40, matches /profiles/{ownerId}.handle)
+//     ownerName: string (required, 1..80, matches /profiles/{ownerId}.displayName)
+//     ownerRole: string (required, 0..120, matches /profiles/{ownerId}.role)
+//     isPublic: bool (required)
+//     title: string (required, 1..140)
+//     tagline: string (required, 0..240)
+//     status: string (required, in ['Prototype', 'Internal Tool', 'Production', 'Experiment'])
+//     category: string (required, 0..60)
+//     liveUrl: string (required, empty or http(s) URL <= 300)
+//     repoUrl: string (required, empty or http(s) URL <= 300)
+//     coverImageUrl: string (required, empty or http(s) URL <= 500)
+//     videoUrl: string (required, empty or http(s) URL <= 500)
+//     goal: string (required, 0..2500)
+//     models: list<string(1..60)> (required, size <= 15)
+//     tools: list<string(1..60)> (required, size <= 20)
+//     vendors: list<string(1..60)> (required, size <= 20)
+//     stackRationale: string (required, 0..2500)
+//     prompts: list<map{label,file,why,content}> (required, size <= 6)
+//     failures: list<map{failure,diagnosis,fix}> (required, size <= 6)
+//     timeSpent: string (required, 0..60)
+//     apiSpend: string (required, 0..80)
+//     scope: string (required, 0..120)
+//     verification: string (required, 0..2500)
+//     hasEvals: bool (required)
+//     createdAt: timestamp (required, immutable, == request.time on create)
+//     updatedAt: timestamp (required, == request.time on create/update)
+//
+// Access Matrix:
+// - handles/{handle}:
+//     get: anyone for valid handle format (public /u/{handle} -> uid routing, zero PII)
+//     list: deny (prevents handle enumeration)
+//     create: authenticated user with uid == request.auth.uid + createdAt == request.time
+//     update: deny (immutable; release and claim new handle on rename)
+//     delete: owner (resource.data.uid == request.auth.uid)
+// - profiles/{userId}:
+//     get: owner (including non-existent check on first sign-in), OR anyone if doc exists and isPublic == true
+//     list: anyone for resource.data.isPublic == true, OR owner
+//     create: owner (data.uid == userId, ownsHandle, server timestamps) + isValidProfile
+//     update: owner + immutable ['uid', 'createdAt'] + ownsHandle + updatedAt == request.time + isValidProfile
+//     delete: owner
+// - builds/{buildId}:
+//     get: anyone if doc exists and isPublic == true, OR owner if doc exists
+//     list: anyone for resource.data.isPublic == true, OR owner (resource.data.ownerId == request.auth.uid)
+//     create: authenticated user (ownerId == request.auth.uid, matchesOwnerProfile, server timestamps) + isValidBuild
+//     update: owner (resource != null) + immutable ['ownerId', 'createdAt'] + updatedAt == request.time + matchesOwnerProfile + isValidBuild
+//     delete: owner (resource != null)
+// - all other paths: deny
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringWithin(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalUrl(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^https://.*') || val.matches('^http://.*'));
+    }
+
+    function isValidHandle(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 40
+        && val.matches('^[a-z0-9-]+$');
+    }
+
+    function isValidHandleReservation(data) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && isStringWithin(data.uid, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function ownsHandle(handle, userId) {
+      return exists(/databases/$(database)/documents/handles/$(handle))
+        && get(/databases/$(database)/documents/handles/$(handle)).data.uid == userId;
+    }
+
+    function isValidTagList15(arr) {
+      return arr is list
+        && arr.size() <= 15
+        && (arr.size() < 1 || isStringWithin(arr[0], 1, 60))
+        && (arr.size() < 2 || isStringWithin(arr[1], 1, 60))
+        && (arr.size() < 3 || isStringWithin(arr[2], 1, 60))
+        && (arr.size() < 4 || isStringWithin(arr[3], 1, 60))
+        && (arr.size() < 5 || isStringWithin(arr[4], 1, 60))
+        && (arr.size() < 6 || isStringWithin(arr[5], 1, 60))
+        && (arr.size() < 7 || isStringWithin(arr[6], 1, 60))
+        && (arr.size() < 8 || isStringWithin(arr[7], 1, 60))
+        && (arr.size() < 9 || isStringWithin(arr[8], 1, 60))
+        && (arr.size() < 10 || isStringWithin(arr[9], 1, 60))
+        && (arr.size() < 11 || isStringWithin(arr[10], 1, 60))
+        && (arr.size() < 12 || isStringWithin(arr[11], 1, 60))
+        && (arr.size() < 13 || isStringWithin(arr[12], 1, 60))
+        && (arr.size() < 14 || isStringWithin(arr[13], 1, 60))
+        && (arr.size() < 15 || isStringWithin(arr[14], 1, 60));
+    }
+
+    function isValidTagList20(arr) {
+      return arr is list
+        && arr.size() <= 20
+        && (arr.size() < 1 || isStringWithin(arr[0], 1, 60))
+        && (arr.size() < 2 || isStringWithin(arr[1], 1, 60))
+        && (arr.size() < 3 || isStringWithin(arr[2], 1, 60))
+        && (arr.size() < 4 || isStringWithin(arr[3], 1, 60))
+        && (arr.size() < 5 || isStringWithin(arr[4], 1, 60))
+        && (arr.size() < 6 || isStringWithin(arr[5], 1, 60))
+        && (arr.size() < 7 || isStringWithin(arr[6], 1, 60))
+        && (arr.size() < 8 || isStringWithin(arr[7], 1, 60))
+        && (arr.size() < 9 || isStringWithin(arr[8], 1, 60))
+        && (arr.size() < 10 || isStringWithin(arr[9], 1, 60))
+        && (arr.size() < 11 || isStringWithin(arr[10], 1, 60))
+        && (arr.size() < 12 || isStringWithin(arr[11], 1, 60))
+        && (arr.size() < 13 || isStringWithin(arr[12], 1, 60))
+        && (arr.size() < 14 || isStringWithin(arr[13], 1, 60))
+        && (arr.size() < 15 || isStringWithin(arr[14], 1, 60))
+        && (arr.size() < 16 || isStringWithin(arr[15], 1, 60))
+        && (arr.size() < 17 || isStringWithin(arr[16], 1, 60))
+        && (arr.size() < 18 || isStringWithin(arr[17], 1, 60))
+        && (arr.size() < 19 || isStringWithin(arr[18], 1, 60))
+        && (arr.size() < 20 || isStringWithin(arr[19], 1, 60));
+    }
+
+    function isValidPromptItem(item) {
+      return item is map
+        && item.keys().hasAll(['label', 'file', 'why', 'content'])
+        && item.keys().hasOnly(['label', 'file', 'why', 'content'])
+        && isStringWithin(item.label, 0, 100)
+        && isStringWithin(item.file, 0, 120)
+        && isStringWithin(item.why, 0, 400)
+        && isStringWithin(item.content, 0, 6000);
+    }
+
+    function isValidPromptList(arr) {
+      return arr is list
+        && arr.size() <= 6
+        && (arr.size() < 1 || isValidPromptItem(arr[0]))
+        && (arr.size() < 2 || isValidPromptItem(arr[1]))
+        && (arr.size() < 3 || isValidPromptItem(arr[2]))
+        && (arr.size() < 4 || isValidPromptItem(arr[3]))
+        && (arr.size() < 5 || isValidPromptItem(arr[4]))
+        && (arr.size() < 6 || isValidPromptItem(arr[5]));
+    }
+
+    function isValidFailureItem(item) {
+      return item is map
+        && item.keys().hasAll(['failure', 'diagnosis', 'fix'])
+        && item.keys().hasOnly(['failure', 'diagnosis', 'fix'])
+        && isStringWithin(item.failure, 0, 300)
+        && isStringWithin(item.diagnosis, 0, 1000)
+        && isStringWithin(item.fix, 0, 1500);
+    }
+
+    function isValidFailureList(arr) {
+      return arr is list
+        && arr.size() <= 6
+        && (arr.size() < 1 || isValidFailureItem(arr[0]))
+        && (arr.size() < 2 || isValidFailureItem(arr[1]))
+        && (arr.size() < 3 || isValidFailureItem(arr[2]))
+        && (arr.size() < 4 || isValidFailureItem(arr[3]))
+        && (arr.size() < 5 || isValidFailureItem(arr[4]))
+        && (arr.size() < 6 || isValidFailureItem(arr[5]));
+    }
+
+    function matchesOwnerProfile(data) {
+      let profilePath = /databases/$(database)/documents/profiles/$(request.auth.uid);
+      return exists(profilePath)
+        && get(profilePath).data.handle == data.ownerHandle
+        && get(profilePath).data.displayName == data.ownerName
+        && get(profilePath).data.role == data.ownerRole;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'handle', 'displayName', 'role', 'location',
+          'availability', 'openToWork', 'bio', 'githubUrl',
+          'linkedinUrl', 'websiteUrl', 'photoURL', 'isPublic',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'handle', 'displayName', 'role', 'location',
+          'availability', 'openToWork', 'bio', 'githubUrl',
+          'linkedinUrl', 'websiteUrl', 'photoURL', 'isPublic',
+          'createdAt', 'updatedAt'
+        ])
+        && isStringWithin(data.uid, 1, 128)
+        && isValidHandle(data.handle)
+        && isStringWithin(data.displayName, 1, 80)
+        && isStringWithin(data.role, 0, 120)
+        && isStringWithin(data.location, 0, 80)
+        && isStringWithin(data.availability, 0, 140)
+        && data.openToWork is bool
+        && isStringWithin(data.bio, 0, 600)
+        && isOptionalUrl(data.githubUrl, 200)
+        && isOptionalUrl(data.linkedinUrl, 200)
+        && isOptionalUrl(data.websiteUrl, 200)
+        && isOptionalUrl(data.photoURL, 500)
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBuild(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerHandle', 'ownerName', 'ownerRole', 'isPublic',
+          'title', 'tagline', 'status', 'category', 'liveUrl', 'repoUrl',
+          'coverImageUrl', 'videoUrl',
+          'goal', 'models', 'tools', 'vendors', 'stackRationale',
+          'prompts', 'failures', 'timeSpent', 'apiSpend', 'scope',
+          'verification', 'hasEvals', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerHandle', 'ownerName', 'ownerRole', 'isPublic',
+          'title', 'tagline', 'status', 'category', 'liveUrl', 'repoUrl',
+          'coverImageUrl', 'videoUrl',
+          'goal', 'models', 'tools', 'vendors', 'stackRationale',
+          'prompts', 'failures', 'timeSpent', 'apiSpend', 'scope',
+          'verification', 'hasEvals', 'createdAt', 'updatedAt'
+        ])
+        && isStringWithin(data.ownerId, 1, 128)
+        && isValidHandle(data.ownerHandle)
+        && isStringWithin(data.ownerName, 1, 80)
+        && isStringWithin(data.ownerRole, 0, 120)
+        && data.isPublic is bool
+        && isStringWithin(data.title, 1, 140)
+        && isStringWithin(data.tagline, 0, 240)
+        && data.status is string
+        && data.status in ['Prototype', 'Internal Tool', 'Production', 'Experiment']
+        && isStringWithin(data.category, 0, 60)
+        && isOptionalUrl(data.liveUrl, 300)
+        && isOptionalUrl(data.repoUrl, 300)
+        && isOptionalUrl(data.coverImageUrl, 500)
+        && isOptionalUrl(data.videoUrl, 500)
+        && isStringWithin(data.goal, 0, 2500)
+        && isValidTagList15(data.models)
+        && isValidTagList20(data.tools)
+        && isValidTagList20(data.vendors)
+        && isStringWithin(data.stackRationale, 0, 2500)
+        && isValidPromptList(data.prompts)
+        && isValidFailureList(data.failures)
+        && isStringWithin(data.timeSpent, 0, 60)
+        && isStringWithin(data.apiSpend, 0, 80)
+        && isStringWithin(data.scope, 0, 120)
+        && isStringWithin(data.verification, 0, 2500)
+        && data.hasEvals is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /handles/{handle} {
+      allow get: if isValidHandle(handle);
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidHandle(handle)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && isValidHandleReservation(request.resource.data);
+      allow update: if false;
+      allow delete: if resource != null && isOwner(resource.data.get('uid', ''));
+    }
+
+    match /profiles/{userId} {
+      allow get: if isOwner(userId) || (resource != null && resource.data.get('isPublic', false) == true);
+      allow list: if resource.data.isPublic == true || isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && ownsHandle(request.resource.data.handle, userId)
+        && isValidProfile(request.resource.data);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && ownsHandle(request.resource.data.handle, userId)
+        && isValidProfile(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    match /builds/{buildId} {
+      allow get: if resource != null
+        && (resource.data.get('isPublic', false) == true || isOwner(resource.data.get('ownerId', '')));
+      allow list: if resource.data.isPublic == true || isOwner(resource.data.ownerId);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && matchesOwnerProfile(request.resource.data)
+        && isValidBuild(request.resource.data);
+      allow update: if resource != null
+        && isOwner(resource.data.get('ownerId', ''))
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && matchesOwnerProfile(request.resource.data)
+        && isValidBuild(request.resource.data);
+      allow delete: if resource != null && isOwner(resource.data.get('ownerId', ''));
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

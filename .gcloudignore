@@ -1,0 +1,17 @@
+.git/
+.env*
+.gemini/
+.config/
+.android/
+.gradle/
+.bashrc
+.bash_logout
+.profile
+.next/cache/
+node_modules/.cache/
+.cache/
+.turbo/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo
