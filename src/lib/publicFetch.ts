@@ -3,7 +3,10 @@ import firebaseConfig from "../../firebase-applet-config.json";
 type FsValue = {
   stringValue?: string;
   booleanValue?: boolean;
+  doubleValue?: number;
+  integerValue?: string;
   arrayValue?: { values?: FsValue[] };
+  mapValue?: { fields?: Record<string, FsValue> };
 };
 
 type FsDoc = {
@@ -16,6 +19,14 @@ function readStr(fields: Record<string, FsValue> | undefined, key: string): stri
 
 function readBool(fields: Record<string, FsValue> | undefined, key: string): boolean {
   return Boolean(fields?.[key]?.booleanValue);
+}
+
+function readNum(fields: Record<string, FsValue> | undefined, key: string): number | null {
+  const v = fields?.[key];
+  if (!v) return null;
+  if (typeof v.doubleValue === "number") return v.doubleValue;
+  if (typeof v.integerValue === "string") return Number(v.integerValue);
+  return null;
 }
 
 function readStrArray(fields: Record<string, FsValue> | undefined, key: string): string[] {
@@ -41,6 +52,7 @@ export interface PublicBuildMeta {
   vendors: string[];
   hasEvals: boolean;
   timeSpent: string;
+  fluencyScore: number | null;
 }
 
 export interface PublicProfileMeta {
@@ -61,6 +73,7 @@ export async function fetchPublicBuildServer(buildId: string): Promise<PublicBui
     if (!res.ok) return null;
     const doc = (await res.json()) as FsDoc;
     if (!readBool(doc.fields, "isPublic")) return null;
+    const srFields = doc.fields?.sessionReview?.mapValue?.fields;
     return {
       title: readStr(doc.fields, "title") || "AI Build Blueprint",
       tagline: readStr(doc.fields, "tagline") || readStr(doc.fields, "goal").slice(0, 180),
@@ -72,6 +85,7 @@ export async function fetchPublicBuildServer(buildId: string): Promise<PublicBui
       vendors: readStrArray(doc.fields, "vendors"),
       hasEvals: readBool(doc.fields, "hasEvals"),
       timeSpent: readStr(doc.fields, "timeSpent"),
+      fluencyScore: readNum(srFields, "overall"),
     };
   } catch {
     return null;

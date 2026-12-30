@@ -48,6 +48,7 @@ rules_version = '2';
 //     scope: string (required, 0..120)
 //     verification: string (required, 0..2500)
 //     hasEvals: bool (required)
+//     sessionReview: null or map (FluencyBench v0.1 report: rubricVersion, source, judgeModel, overall, axes, turnsAnalyzed, loopsBroken, verificationTurns, fluffPenaltyApplied, redactedCount, evidence[<=5], turnReview[<=12])
 //     createdAt: timestamp (required, immutable, == request.time on create)
 //     updatedAt: timestamp (required, == request.time on create/update)
 //
@@ -61,14 +62,14 @@ rules_version = '2';
 // - profiles/{userId}:
 //     get: owner (including non-existent check on first sign-in), OR anyone if doc exists and isPublic == true
 //     list: anyone for resource.data.isPublic == true, OR owner
-//     create: owner (data.uid == userId, ownsHandle, server timestamps) + isValidProfile
-//     update: owner + immutable ['uid', 'createdAt'] + ownsHandle + updatedAt == request.time + isValidProfile
+//     create: owner (data.uid == userId, server timestamps) + isValidProfile + ownsHandle
+//     update: owner + immutable ['uid', 'createdAt'] + updatedAt == request.time + isValidProfile + ownsHandle
 //     delete: owner
 // - builds/{buildId}:
 //     get: anyone if doc exists and isPublic == true, OR owner if doc exists
 //     list: anyone for resource.data.isPublic == true, OR owner (resource.data.ownerId == request.auth.uid)
-//     create: authenticated user (ownerId == request.auth.uid, matchesOwnerProfile, server timestamps) + isValidBuild
-//     update: owner (resource != null) + immutable ['ownerId', 'createdAt'] + updatedAt == request.time + matchesOwnerProfile + isValidBuild
+//     create: authenticated user (ownerId == request.auth.uid, server timestamps) + isValidBuild + matchesOwnerProfile
+//     update: owner (resource != null) + immutable ['ownerId', 'createdAt'] + updatedAt == request.time + isValidBuild + matchesOwnerProfile
 //     delete: owner (resource != null)
 // - all other paths: deny
 
@@ -88,6 +89,14 @@ service cloud.firestore {
 
     function isStringWithin(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isScore(val) {
+      return (val is int || val is float) && val >= 1 && val <= 5;
+    }
+
+    function isIntWithin(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
     }
 
     function isOptionalUrl(val, maxLen) {
@@ -112,7 +121,7 @@ service cloud.firestore {
 
     function ownsHandle(handle, userId) {
       return exists(/databases/$(database)/documents/handles/$(handle))
-        && get(/databases/$(database)/documents/handles/$(handle)).data.uid == userId;
+        && get(/databases/$(database)/documents/handles/$(handle)).data.get('uid', '') == userId;
     }
 
     function isValidTagList15(arr) {
@@ -201,12 +210,91 @@ service cloud.firestore {
         && (arr.size() < 6 || isValidFailureItem(arr[5]));
     }
 
+    function isValidEvidenceList5(arr) {
+      return arr is list
+        && arr.size() <= 5
+        && (arr.size() < 1 || isStringWithin(arr[0], 1, 280))
+        && (arr.size() < 2 || isStringWithin(arr[1], 1, 280))
+        && (arr.size() < 3 || isStringWithin(arr[2], 1, 280))
+        && (arr.size() < 4 || isStringWithin(arr[3], 1, 280))
+        && (arr.size() < 5 || isStringWithin(arr[4], 1, 280));
+    }
+
+    function isValidTurnReviewItem(item) {
+      return item is map
+        && item.keys().hasAll(['turn', 'move', 'prompt', 'rationale'])
+        && item.keys().hasOnly(['turn', 'move', 'prompt', 'rationale'])
+        && isIntWithin(item.turn, 1, 500)
+        && item.move is string
+        && item.move in ['brilliant', 'solid', 'inaccuracy', 'blunder', 'fluff']
+        && isStringWithin(item.prompt, 0, 600)
+        && isStringWithin(item.rationale, 0, 300);
+    }
+
+    function isValidTurnReviewList12(arr) {
+      return arr is list
+        && arr.size() <= 12
+        && (arr.size() < 1 || isValidTurnReviewItem(arr[0]))
+        && (arr.size() < 2 || isValidTurnReviewItem(arr[1]))
+        && (arr.size() < 3 || isValidTurnReviewItem(arr[2]))
+        && (arr.size() < 4 || isValidTurnReviewItem(arr[3]))
+        && (arr.size() < 5 || isValidTurnReviewItem(arr[4]))
+        && (arr.size() < 6 || isValidTurnReviewItem(arr[5]))
+        && (arr.size() < 7 || isValidTurnReviewItem(arr[6]))
+        && (arr.size() < 8 || isValidTurnReviewItem(arr[7]))
+        && (arr.size() < 9 || isValidTurnReviewItem(arr[8]))
+        && (arr.size() < 10 || isValidTurnReviewItem(arr[9]))
+        && (arr.size() < 11 || isValidTurnReviewItem(arr[10]))
+        && (arr.size() < 12 || isValidTurnReviewItem(arr[11]));
+    }
+
+    function isValidAxes(axes) {
+      return axes is map
+        && axes.keys().hasAll(['framing', 'context', 'steering', 'verification', 'leverage'])
+        && axes.keys().hasOnly(['framing', 'context', 'steering', 'verification', 'leverage'])
+        && isScore(axes.framing)
+        && isScore(axes.context)
+        && isScore(axes.steering)
+        && isScore(axes.verification)
+        && isScore(axes.leverage);
+    }
+
+    function isValidSessionReview(sr) {
+      return sr == null
+        || (
+          sr is map
+          && sr.keys().hasAll([
+            'rubricVersion', 'source', 'judgeModel', 'overall', 'axes',
+            'turnsAnalyzed', 'loopsBroken', 'verificationTurns',
+            'fluffPenaltyApplied', 'redactedCount', 'evidence', 'turnReview'
+          ])
+          && sr.keys().hasOnly([
+            'rubricVersion', 'source', 'judgeModel', 'overall', 'axes',
+            'turnsAnalyzed', 'loopsBroken', 'verificationTurns',
+            'fluffPenaltyApplied', 'redactedCount', 'evidence', 'turnReview'
+          ])
+          && isStringWithin(sr.rubricVersion, 1, 20)
+          && sr.source is string
+          && sr.source in ['local-heuristic', 'llm-judge']
+          && isStringWithin(sr.judgeModel, 1, 60)
+          && isScore(sr.overall)
+          && isValidAxes(sr.axes)
+          && isIntWithin(sr.turnsAnalyzed, 1, 500)
+          && isIntWithin(sr.loopsBroken, 0, 100)
+          && isIntWithin(sr.verificationTurns, 0, 100)
+          && sr.fluffPenaltyApplied is bool
+          && isIntWithin(sr.redactedCount, 0, 500)
+          && isValidEvidenceList5(sr.evidence)
+          && isValidTurnReviewList12(sr.turnReview)
+        );
+    }
+
     function matchesOwnerProfile(data) {
       let profilePath = /databases/$(database)/documents/profiles/$(request.auth.uid);
       return exists(profilePath)
-        && get(profilePath).data.handle == data.ownerHandle
-        && get(profilePath).data.displayName == data.ownerName
-        && get(profilePath).data.role == data.ownerRole;
+        && get(profilePath).data.get('handle', '') == data.ownerHandle
+        && get(profilePath).data.get('displayName', '') == data.ownerName
+        && get(profilePath).data.get('role', '') == data.ownerRole;
     }
 
     function isValidProfile(data) {
@@ -246,7 +334,7 @@ service cloud.firestore {
           'coverImageUrl', 'videoUrl',
           'goal', 'models', 'tools', 'vendors', 'stackRationale',
           'prompts', 'failures', 'timeSpent', 'apiSpend', 'scope',
-          'verification', 'hasEvals', 'createdAt', 'updatedAt'
+          'verification', 'hasEvals', 'sessionReview', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'ownerHandle', 'ownerName', 'ownerRole', 'isPublic',
@@ -254,7 +342,7 @@ service cloud.firestore {
           'coverImageUrl', 'videoUrl',
           'goal', 'models', 'tools', 'vendors', 'stackRationale',
           'prompts', 'failures', 'timeSpent', 'apiSpend', 'scope',
-          'verification', 'hasEvals', 'createdAt', 'updatedAt'
+          'verification', 'hasEvals', 'sessionReview', 'createdAt', 'updatedAt'
         ])
         && isStringWithin(data.ownerId, 1, 128)
         && isValidHandle(data.ownerHandle)
@@ -282,6 +370,7 @@ service cloud.firestore {
         && isStringWithin(data.scope, 0, 120)
         && isStringWithin(data.verification, 0, 2500)
         && data.hasEvals is bool
+        && isValidSessionReview(data.sessionReview)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -305,13 +394,13 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && ownsHandle(request.resource.data.handle, userId)
-        && isValidProfile(request.resource.data);
+        && isValidProfile(request.resource.data)
+        && ownsHandle(request.resource.data.handle, userId);
       allow update: if isOwner(userId)
         && areImmutableFieldsUnchanged(['uid', 'createdAt'])
         && request.resource.data.updatedAt == request.time
-        && ownsHandle(request.resource.data.handle, userId)
-        && isValidProfile(request.resource.data);
+        && isValidProfile(request.resource.data)
+        && ownsHandle(request.resource.data.handle, userId);
       allow delete: if isOwner(userId);
     }
 
@@ -323,14 +412,14 @@ service cloud.firestore {
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && matchesOwnerProfile(request.resource.data)
-        && isValidBuild(request.resource.data);
+        && isValidBuild(request.resource.data)
+        && matchesOwnerProfile(request.resource.data);
       allow update: if resource != null
         && isOwner(resource.data.get('ownerId', ''))
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
         && request.resource.data.updatedAt == request.time
-        && matchesOwnerProfile(request.resource.data)
-        && isValidBuild(request.resource.data);
+        && isValidBuild(request.resource.data)
+        && matchesOwnerProfile(request.resource.data);
       allow delete: if resource != null && isOwner(resource.data.get('ownerId', ''));
     }
 

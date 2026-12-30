@@ -21,179 +21,49 @@
       "description": "Public or private AI builder portfolio profile owned by an authenticated user.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "description": "Firebase Auth UID of the profile owner (matches document ID)."
-        },
-        "handle": {
-          "type": "string",
-          "description": "URL-safe lowercase handle reserved in /handles/{handle}.",
-          "maxLength": 40,
-          "pattern": "^[a-z0-9-]+$"
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Builder display name.",
-          "maxLength": 80
-        },
-        "role": {
-          "type": "string",
-          "description": "Short headline or role.",
-          "maxLength": 120
-        },
-        "location": {
-          "type": "string",
-          "description": "City, country, or remote status.",
-          "maxLength": 80
-        },
-        "availability": {
-          "type": "string",
-          "description": "Optional note about roles or projects sought.",
-          "maxLength": 140
-        },
-        "openToWork": {
-          "type": "boolean",
-          "description": "Whether the builder is open to new roles or collaborations."
-        },
-        "bio": {
-          "type": "string",
-          "description": "Short overview of how the builder works with AI.",
-          "maxLength": 600
-        },
-        "githubUrl": {
-          "type": "string",
-          "description": "Optional GitHub profile URL.",
-          "maxLength": 200
-        },
-        "linkedinUrl": {
-          "type": "string",
-          "description": "Optional LinkedIn profile URL.",
-          "maxLength": 200
-        },
-        "websiteUrl": {
-          "type": "string",
-          "description": "Optional personal site URL.",
-          "maxLength": 200
-        },
-        "photoURL": {
-          "type": "string",
-          "description": "Optional avatar URL from Google profile.",
-          "maxLength": 500
-        },
-        "isPublic": {
-          "type": "boolean",
-          "description": "Whether the profile is visible to recruiters and visitors."
-        },
-        "createdAt": {
-          "type": "timestamp",
-          "description": "Server-assigned Firestore creation timestamp."
-        },
-        "updatedAt": {
-          "type": "timestamp",
-          "description": "Server-assigned Firestore last update timestamp."
-        }
+        "uid": { "type": "string" },
+        "handle": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9-]+$" },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 80 },
+        "availability": { "type": "string", "maxLength": 140 },
+        "openToWork": { "type": "boolean" },
+        "bio": { "type": "string", "maxLength": 600 },
+        "githubUrl": { "type": "string", "maxLength": 200 },
+        "linkedinUrl": { "type": "string", "maxLength": 200 },
+        "websiteUrl": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
       },
-      "required": ["uid", "handle", "displayName", "openToWork", "isPublic", "createdAt", "updatedAt"]
+      "required": ["uid", "handle", "displayName", "role", "openToWork", "isPublic", "createdAt", "updatedAt"]
     },
     "Build": {
       "title": "AI Build Blueprint",
-      "description": "An AI-assisted project documenting optional media, stack, vendors, prompts, failures, and verification.",
+      "description": "An AI-assisted project documenting optional media, stack, vendors, prompts, failures, verification, and FluencyBench session review.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the builder who created this build."
-        },
-        "ownerHandle": {
-          "type": "string",
-          "description": "Denormalized handle of the owner matching /profiles/{ownerId}.",
-          "maxLength": 40
-        },
-        "ownerName": {
-          "type": "string",
-          "description": "Denormalized display name of the owner matching /profiles/{ownerId}.",
-          "maxLength": 80
-        },
-        "ownerRole": {
-          "type": "string",
-          "description": "Denormalized role headline of the owner matching /profiles/{ownerId}.",
-          "maxLength": 120
-        },
-        "isPublic": {
-          "type": "boolean",
-          "description": "Whether this build is visible on public profiles and Explore."
-        },
-        "title": {
-          "type": "string",
-          "description": "Project title.",
-          "maxLength": 140
-        },
-        "tagline": {
-          "type": "string",
-          "description": "Optional one-line summary.",
-          "maxLength": 240
-        },
-        "status": {
-          "type": "string",
-          "description": "Project stage (Prototype, Internal Tool, Production, Experiment).",
-          "maxLength": 30
-        },
-        "category": {
-          "type": "string",
-          "description": "Optional domain category.",
-          "maxLength": 60
-        },
-        "liveUrl": {
-          "type": "string",
-          "description": "Optional live demo URL.",
-          "maxLength": 300
-        },
-        "repoUrl": {
-          "type": "string",
-          "description": "Optional source repository URL.",
-          "maxLength": 300
-        },
-        "coverImageUrl": {
-          "type": "string",
-          "description": "Optional screenshot or cover image URL.",
-          "maxLength": 500
-        },
-        "videoUrl": {
-          "type": "string",
-          "description": "Optional demo video URL (YouTube, Loom, Vimeo, or direct link).",
-          "maxLength": 500
-        },
-        "goal": {
-          "type": "string",
-          "description": "Optional problem framing and goal.",
-          "maxLength": 2500
-        },
-        "models": {
-          "type": "array",
-          "description": "Optional list of AI models used.",
-          "items": { "type": "string", "maxLength": 60 },
-          "maxItems": 15
-        },
-        "tools": {
-          "type": "array",
-          "description": "Optional list of AI coding agents, IDEs, and orchestration tools.",
-          "items": { "type": "string", "maxLength": 60 },
-          "maxItems": 20
-        },
-        "vendors": {
-          "type": "array",
-          "description": "Optional list of supporting infrastructure and API vendors.",
-          "items": { "type": "string", "maxLength": 60 },
-          "maxItems": 20
-        },
-        "stackRationale": {
-          "type": "string",
-          "description": "Optional explanation of why this stack and vendor combo was chosen.",
-          "maxLength": 2500
-        },
+        "ownerId": { "type": "string" },
+        "ownerHandle": { "type": "string", "maxLength": 40 },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "ownerRole": { "type": "string", "maxLength": 120 },
+        "isPublic": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 140 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "maxLength": 60 },
+        "liveUrl": { "type": "string", "maxLength": 300 },
+        "repoUrl": { "type": "string", "maxLength": 300 },
+        "coverImageUrl": { "type": "string", "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "goal": { "type": "string", "maxLength": 2500 },
+        "models": { "type": "array", "items": { "type": "string", "maxLength": 60 }, "maxItems": 15 },
+        "tools": { "type": "array", "items": { "type": "string", "maxLength": 60 }, "maxItems": 20 },
+        "vendors": { "type": "array", "items": { "type": "string", "maxLength": 60 }, "maxItems": 20 },
+        "stackRationale": { "type": "string", "maxLength": 2500 },
         "prompts": {
           "type": "array",
-          "description": "Optional list of key prompts, system instructions, or rules files.",
           "maxItems": 6,
           "items": {
             "type": "object",
@@ -207,7 +77,6 @@
         },
         "failures": {
           "type": "array",
-          "description": "Optional list of AI failure modes and human engineering fixes.",
           "maxItems": 6,
           "items": {
             "type": "object",
@@ -218,38 +87,52 @@
             }
           }
         },
-        "timeSpent": {
-          "type": "string",
-          "description": "Optional time invested.",
-          "maxLength": 60
+        "timeSpent": { "type": "string", "maxLength": 60 },
+        "apiSpend": { "type": "string", "maxLength": 80 },
+        "scope": { "type": "string", "maxLength": 120 },
+        "verification": { "type": "string", "maxLength": 2500 },
+        "hasEvals": { "type": "boolean" },
+        "sessionReview": {
+          "type": "object",
+          "description": "Optional FluencyBench v0.1 session review report (or null).",
+          "properties": {
+            "rubricVersion": { "type": "string", "maxLength": 20 },
+            "source": { "type": "string", "maxLength": 24 },
+            "judgeModel": { "type": "string", "maxLength": 60 },
+            "overall": { "type": "number" },
+            "axes": {
+              "type": "object",
+              "properties": {
+                "framing": { "type": "number" },
+                "context": { "type": "number" },
+                "steering": { "type": "number" },
+                "verification": { "type": "number" },
+                "leverage": { "type": "number" }
+              }
+            },
+            "turnsAnalyzed": { "type": "number" },
+            "loopsBroken": { "type": "number" },
+            "verificationTurns": { "type": "number" },
+            "fluffPenaltyApplied": { "type": "boolean" },
+            "redactedCount": { "type": "number" },
+            "evidence": { "type": "array", "items": { "type": "string", "maxLength": 280 }, "maxItems": 5 },
+            "turnReview": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "turn": { "type": "number" },
+                  "move": { "type": "string", "maxLength": 20 },
+                  "prompt": { "type": "string", "maxLength": 600 },
+                  "rationale": { "type": "string", "maxLength": 300 }
+                }
+              }
+            }
+          }
         },
-        "apiSpend": {
-          "type": "string",
-          "description": "Optional API or hosting cost estimate.",
-          "maxLength": 80
-        },
-        "scope": {
-          "type": "string",
-          "description": "Optional scope or usage note.",
-          "maxLength": 120
-        },
-        "verification": {
-          "type": "string",
-          "description": "Optional testing, guardrails, and evaluation notes.",
-          "maxLength": 2500
-        },
-        "hasEvals": {
-          "type": "boolean",
-          "description": "Whether the build includes automated evals or repeatable tests."
-        },
-        "createdAt": {
-          "type": "timestamp",
-          "description": "Server-assigned Firestore creation timestamp."
-        },
-        "updatedAt": {
-          "type": "timestamp",
-          "description": "Server-assigned Firestore last update timestamp."
-        }
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
       },
       "required": ["ownerId", "isPublic", "title", "status", "models", "tools", "vendors", "prompts", "failures", "hasEvals", "createdAt", "updatedAt"]
     }

@@ -9,6 +9,7 @@ import { deleteBuild, fetchBuildById } from "@/lib/data";
 import { BuildBlueprint, computeDocumentationSignal, formatShortDate } from "@/types/build";
 import { isSafeHttpUrl, parseVideoEmbed } from "@/lib/media";
 import { StatusPill } from "@/components/BuildCard";
+import { FluencyReportCard } from "@/components/FluencyReportCard";
 
 export function BuildDetailClient({ id }: { id: string }) {
   const router = useRouter();
@@ -565,6 +566,28 @@ export function BuildDetailClient({ id }: { id: string }) {
           {build.verification && (
             <p className="text-sm leading-relaxed whitespace-pre-wrap">{build.verification}</p>
           )}
+        </section>
+      )}
+
+      {/* 06 · AI Session Review (FluencyBench v0.1) */}
+      {build.sessionReview && (
+        <section
+          className={`bg-[var(--surface)] border border-[var(--border)] rounded-lg p-5 space-y-3 ${
+            skimMode ? "skim-highlight" : ""
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-mono uppercase tracking-wider text-[var(--fg-faint)]">
+              06 · AI Session Review (FluencyBench)
+            </h2>
+            <Link
+              href="/benchmark"
+              className="text-xs font-mono text-[var(--fg-muted)] hover:text-[var(--fg)] underline underline-offset-4"
+            >
+              View open rubric
+            </Link>
+          </div>
+          <FluencyReportCard review={build.sessionReview} />
         </section>
       )}
 

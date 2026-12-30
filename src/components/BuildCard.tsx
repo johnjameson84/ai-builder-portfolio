@@ -81,6 +81,11 @@ export function BuildCard({ build, showAuthor = false }: BuildCardProps) {
                   Evals
                 </span>
               )}
+              {build.sessionReview && (
+                <span className="text-xs font-mono px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--accent)]">
+                  Fluency {build.sessionReview.overall.toFixed(1)}/5
+                </span>
+              )}
               {hasVideo && (
                 <span className="inline-flex items-center gap-1 text-xs font-mono px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]">
                   <Play className="w-3 h-3" />

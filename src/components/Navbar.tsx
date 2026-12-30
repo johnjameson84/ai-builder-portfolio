@@ -24,6 +24,7 @@ export function Navbar() {
 
   const portfolioHref = profile ? `/u/${profile.handle}` : "/portfolio";
   const isExplore = pathname === "/";
+  const isBenchmark = pathname === "/benchmark";
   const isPortfolio =
     pathname === "/portfolio" ||
     (profile ? pathname === `/u/${profile.handle}` : pathname.startsWith("/u/"));
@@ -58,6 +59,16 @@ export function Navbar() {
                 }`}
               >
                 Explore
+              </Link>
+              <Link
+                href="/benchmark"
+                className={`h-14 inline-flex items-center px-2 sm:px-1 text-xs sm:text-sm border-b-2 transition-colors ${
+                  isBenchmark
+                    ? "border-[var(--primary)] text-[var(--fg)] font-semibold"
+                    : "border-transparent text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                Benchmark
               </Link>
               <Link
                 href={portfolioHref}

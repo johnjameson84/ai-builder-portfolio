@@ -1,5 +1,7 @@
 export type BuildStatus = "Prototype" | "Internal Tool" | "Production" | "Experiment";
 
+export type TurnMoveType = "brilliant" | "solid" | "inaccuracy" | "blunder" | "fluff";
+
 export interface PromptArtifact {
   label: string;
   file: string;
@@ -11,6 +13,34 @@ export interface FailureEntry {
   failure: string;
   diagnosis: string;
   fix: string;
+}
+
+export interface SessionTurnReview {
+  turn: number;
+  move: TurnMoveType;
+  prompt: string;
+  rationale: string;
+}
+
+export interface SessionReview {
+  rubricVersion: string;
+  source: "local-heuristic" | "llm-judge";
+  judgeModel: string;
+  overall: number;
+  axes: {
+    framing: number;
+    context: number;
+    steering: number;
+    verification: number;
+    leverage: number;
+  };
+  turnsAnalyzed: number;
+  loopsBroken: number;
+  verificationTurns: number;
+  fluffPenaltyApplied: boolean;
+  redactedCount: number;
+  evidence: string[];
+  turnReview: SessionTurnReview[];
 }
 
 export interface BuilderProfile {
@@ -58,6 +88,7 @@ export interface BuildBlueprint {
   scope: string;
   verification: string;
   hasEvals: boolean;
+  sessionReview: SessionReview | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -180,6 +211,18 @@ export function clampStr(val: string | undefined, max: number): string {
   return (val || "").trim().slice(0, max);
 }
 
+export function clampScore(n: unknown): number {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 3.0;
+  return Math.max(1.0, Math.min(5.0, Math.round(num * 10) / 10));
+}
+
+export function clampInt(n: unknown, min: number, max: number): number {
+  const num = Math.round(Number(n));
+  if (!Number.isFinite(num)) return min;
+  return Math.max(min, Math.min(max, num));
+}
+
 export function sanitizeStringArray(arr: string[] | undefined, maxItems: number, maxLen: number): string[] {
   if (!Array.isArray(arr)) return [];
   const seen = new Set<string>();
@@ -218,6 +261,47 @@ export function sanitizeFailures(failures: FailureEntry[] | undefined): FailureE
     }))
     .filter((f) => f.failure || f.diagnosis || f.fix)
     .slice(0, 6);
+}
+
+const VALID_MOVES: TurnMoveType[] = ["brilliant", "solid", "inaccuracy", "blunder", "fluff"];
+
+export function sanitizeSessionReview(sr: SessionReview | null | undefined): SessionReview | null {
+  if (!sr || typeof sr !== "object") return null;
+  const axes = sr.axes || { framing: 3, context: 3, steering: 3, verification: 3, leverage: 3 };
+  const framing = clampScore(axes.framing);
+  const context = clampScore(axes.context);
+  const steering = clampScore(axes.steering);
+  const verification = clampScore(axes.verification);
+  const leverage = clampScore(axes.leverage);
+
+  const evidence = sanitizeStringArray(sr.evidence, 5, 280);
+  const turnReview: SessionTurnReview[] = Array.isArray(sr.turnReview)
+    ? sr.turnReview
+        .slice(0, 12)
+        .map((t, i) => ({
+          turn: clampInt(t.turn ?? i + 1, 1, 500),
+          move: VALID_MOVES.includes(t.move) ? t.move : "solid",
+          prompt: clampStr(t.prompt, 600),
+          rationale: clampStr(t.rationale, 300),
+        }))
+    : [];
+
+  return {
+    rubricVersion: clampStr(sr.rubricVersion, 20) || "0.1",
+    source: sr.source === "llm-judge" ? "llm-judge" : "local-heuristic",
+    judgeModel: clampStr(sr.judgeModel, 60) || "Local Heuristic v0.1",
+    overall: clampScore(
+      sr.overall ?? framing * 0.2 + context * 0.2 + steering * 0.25 + verification * 0.2 + leverage * 0.15
+    ),
+    axes: { framing, context, steering, verification, leverage },
+    turnsAnalyzed: clampInt(sr.turnsAnalyzed || turnReview.length || 1, 1, 500),
+    loopsBroken: clampInt(sr.loopsBroken ?? 0, 0, 100),
+    verificationTurns: clampInt(sr.verificationTurns ?? 0, 0, 100),
+    fluffPenaltyApplied: Boolean(sr.fluffPenaltyApplied),
+    redactedCount: clampInt(sr.redactedCount ?? 0, 0, 500),
+    evidence,
+    turnReview,
+  };
 }
 
 export function formatShortDate(iso: string): string {

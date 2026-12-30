@@ -86,6 +86,20 @@ export default async function BuildOpenGraphImage({
                 Automated Evals
               </div>
             )}
+            {build?.fluencyScore !== null && build?.fluencyScore !== undefined && (
+              <div
+                style={{
+                  fontSize: "18px",
+                  color: "#f4f4f5",
+                  border: "1px solid #272a32",
+                  backgroundColor: "#1c1f25",
+                  borderRadius: "8px",
+                  padding: "8px 16px",
+                }}
+              >
+                Fluency {build.fluencyScore.toFixed(1)}/5
+              </div>
+            )}
           </div>
         </div>
 

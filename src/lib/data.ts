@@ -21,7 +21,9 @@ import {
   NewBuildInput,
   sanitizeFailures,
   sanitizePrompts,
+  sanitizeSessionReview,
   sanitizeStringArray,
+  SessionReview,
   slugifyHandle,
   STATUS_OPTIONS,
 } from "@/types/build";
@@ -81,6 +83,7 @@ function mapBuildDoc(id: string, data: Record<string, unknown>): BuildBlueprint 
     scope: String(data.scope || ""),
     verification: String(data.verification || ""),
     hasEvals: Boolean(data.hasEvals),
+    sessionReview: sanitizeSessionReview(data.sessionReview as SessionReview | null | undefined),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -189,8 +192,8 @@ export async function fetchProfileByUid(uid: string): Promise<BuilderProfile | n
 
 export async function fetchProfileByHandle(handle: string): Promise<BuilderProfile | null> {
   const normalized = handle.toLowerCase().trim();
+  if (!/^[a-z0-9-]{1,40}$/.test(normalized)) return null;
   try {
-    // Fast O(1) lookup via unique /handles/{handle} reservation first
     const handleSnap = await getDoc(doc(db, HANDLES_COL, normalized));
     if (handleSnap.exists()) {
       const uid = String(handleSnap.data().uid || "");
@@ -199,13 +202,11 @@ export async function fetchProfileByHandle(handle: string): Promise<BuilderProfi
           const prof = await fetchProfileByUid(uid);
           if (prof) return prof;
         } catch {
-          // Profile exists but is private and viewer is not owner
           return null;
         }
       }
     }
 
-    // Legacy fallback for profiles created before /handles reservations
     const q = query(collection(db, PROFILES_COL), where("isPublic", "==", true));
     const snap = await getDocs(q);
     const match = snap.docs.find(
@@ -238,7 +239,8 @@ export async function syncOwnedBuildsAttribution(
         data.ownerName !== ownerName ||
         data.ownerRole !== ownerRole ||
         data.coverImageUrl === undefined ||
-        data.videoUrl === undefined
+        data.videoUrl === undefined ||
+        data.sessionReview === undefined
       ) {
         batch.update(d.ref, {
           ownerHandle,
@@ -246,6 +248,7 @@ export async function syncOwnedBuildsAttribution(
           ownerRole,
           coverImageUrl: String(data.coverImageUrl || ""),
           videoUrl: String(data.videoUrl || ""),
+          sessionReview: sanitizeSessionReview(data.sessionReview as SessionReview | null | undefined),
           updatedAt: serverTimestamp(),
         });
         dirty += 1;
@@ -311,7 +314,6 @@ export async function saveProfile(
       });
     }
 
-    // Release old handle reservation if renamed
     if (options?.previousHandle && options.previousHandle !== finalHandle) {
       try {
         await deleteDoc(doc(db, HANDLES_COL, options.previousHandle));
@@ -320,7 +322,6 @@ export async function saveProfile(
       }
     }
 
-    // Keep denormalized attribution on existing builds in sync with profile
     if (options?.existingCreatedAt) {
       await syncOwnedBuildsAttribution(
         uid,
@@ -370,6 +371,7 @@ function sanitizeBuildFields(uid: string, input: NewBuildInput) {
     scope: clampStr(input.scope, 120),
     verification: clampStr(input.verification, 2500),
     hasEvals: Boolean(input.hasEvals),
+    sessionReview: sanitizeSessionReview(input.sessionReview),
   };
 }
 
